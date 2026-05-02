@@ -1,0 +1,12 @@
+﻿node_modules/
+.next/
+.claude/
+src/
+*.config.ts
+*.config.mjs
+*.config.js
+tsconfig.json
+package.json
+package-lock.json
+.eslintrc.json
+postcss.config.mjs

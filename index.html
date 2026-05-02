@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Puyo Puyo</title>
+<style>
+  :root {
+    --bg-deep: #0a0a1a;
+    --bg-panel: rgba(255,255,255,0.04);
+    --border-glass: rgba(255,255,255,0.12);
+    --text-primary: #e8e8f8;
+    --text-dim: rgba(232,232,248,0.5);
+    --red:    #ff4757;
+    --green:  #2ed573;
+    --blue:   #1e90ff;
+    --yellow: #ffa502;
+    --grey:   #7f8fa6;
+    --cell: 48px;
+    --board-w: calc(var(--cell) * 6);
+    --board-h: calc(var(--cell) * 13);
+    --glow-color: rgba(100,120,255,0.35);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg-deep);
+    background-image:
+      radial-gradient(ellipse at 20% 50%, rgba(30,20,80,0.8) 0%, transparent 60%),
+      radial-gradient(ellipse at 80% 20%, rgba(10,40,80,0.6) 0%, transparent 50%);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    color: var(--text-primary);
+    overflow: hidden;
+  }
+
+  #app {
+    display: flex;
+    gap: 20px;
+    align-items: flex-start;
+    user-select: none;
+  }
+
+  .glass-panel {
+    background: var(--bg-panel);
+    border: 1px solid var(--border-glass);
+    border-radius: 18px;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 16px;
+  }
+
+  #board-wrap {
+    position: relative;
+    padding: 12px;
+    border-radius: 18px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border-glass);
+    backdrop-filter: blur(12px);
+    box-shadow:
+      0 0 0 1px rgba(100,120,255,0.1),
+      0 8px 40px rgba(0,0,0,0.6),
+      inset 0 0 60px rgba(0,0,0,0.3);
+    transition: box-shadow 0.15s;
+  }
+
+  #board-wrap.chain-pulse {
+    animation: boardPulse 0.4s ease-out;
+  }
+
+  @keyframes boardPulse {
+    0%   { box-shadow: 0 0 0 2px rgba(255,220,50,0.8), 0 0 40px rgba(255,220,50,0.4), 0 8px 40px rgba(0,0,0,0.6); }
+    100% { box-shadow: 0 0 0 1px rgba(100,120,255,0.1), 0 8px 40px rgba(0,0,0,0.6), inset 0 0 60px rgba(0,0,0,0.3); }
+  }
+
+  #gameCanvas {
+    display: block;
+    border-radius: 8px;
+  }
+
+  #flash-overlay {
+    position: absolute;
+    inset: 0;
+    border-radius: 18px;
+    pointer-events: none;
+    opacity: 0;
+    background: rgba(255,220,80,0.18);
+    transition: opacity 0.1s;
+  }
+
+  #chain-announce {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(0);
+    font-size: 2.2rem;
+    font-weight: 900;
+    letter-spacing: 2px;
+    color: #fff;
+    text-shadow: 0 0 20px rgba(255,220,50,0.9), 0 0 40px rgba(255,120,0,0.6);
+    pointer-events: none;
+    white-space: nowrap;
+    z-index: 10;
+    opacity: 0;
+  }
+
+  #chain-announce.show {
+    animation: chainPop 0.9s ease-out forwards;
+  }
+
+  @keyframes chainPop {
+    0%   { transform: translate(-50%,-50%) scale(0.3); opacity: 1; }
+    30%  { transform: translate(-50%,-50%) scale(1.2); opacity: 1; }
+    55%  { transform: translate(-50%,-50%) scale(1.0); opacity: 1; }
+    100% { transform: translate(-50%,-50%) scale(1.1); opacity: 0; }
+  }
+
+  /* Side panels */
+  #left-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 140px;
+  }
+
+  #right-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 140px;
+  }
+
+  .panel-label {
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+  }
+
+  .stat-value {
+    font-size: 1.6rem;
+    font-weight: 800;
+    color: var(--text-primary);
+    line-height: 1;
+  }
+
+  #score-display {
+    transition: color 0.1s;
+  }
+
+  #score-display.tick {
+    color: #ffd32a;
+  }
+
+  #next-canvas-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 0 4px;
+  }
+
+  #nextCanvas {
+    display: block;
+  }
+
+  .controls-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .controls-list li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.72rem;
+    color: var(--text-dim);
+  }
+
+  .key-badge {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 5px;
+    padding: 1px 6px;
+    font-size: 0.68rem;
+    font-family: monospace;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  #overlay {
+    position: absolute;
+    inset: 0;
+    border-radius: 18px;
+    background: rgba(5,5,20,0.88);
+    backdrop-filter: blur(6px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    z-index: 20;
+    pointer-events: all;
+  }
+
+  #overlay h1 {
+    font-size: 2.4rem;
+    font-weight: 900;
+    letter-spacing: 3px;
+    background: linear-gradient(135deg, #ff4757, #ffa502, #2ed573, #1e90ff);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    text-align: center;
+  }
+
+  #overlay p {
+    font-size: 0.95rem;
+    color: var(--text-dim);
+    text-align: center;
+    line-height: 1.6;
+  }
+
+  #overlay .final-score {
+    font-size: 1.1rem;
+    color: #ffd32a;
+    font-weight: 700;
+  }
+
+  .btn {
+    background: linear-gradient(135deg, rgba(80,80,200,0.5), rgba(40,40,120,0.7));
+    border: 1px solid rgba(120,120,255,0.4);
+    border-radius: 12px;
+    color: #fff;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    padding: 12px 32px;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.1s, box-shadow 0.2s;
+    box-shadow: 0 4px 20px rgba(80,80,255,0.2);
+  }
+
+  .btn:hover {
+    background: linear-gradient(135deg, rgba(100,100,230,0.7), rgba(60,60,160,0.9));
+    box-shadow: 0 4px 30px rgba(100,100,255,0.4);
+    transform: translateY(-1px);
+  }
+
+  .btn:active {
+    transform: translateY(1px);
+  }
+
+  #level-bar-wrap {
+    margin-top: 6px;
+  }
+
+  #level-bar-bg {
+    height: 6px;
+    border-radius: 4px;
+    background: rgba(255,255,255,0.08);
+    overflow: hidden;
+  }
+
+  #level-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    background: linear-gradient(90deg, #1e90ff, #2ed573);
+    transition: width 0.3s ease;
+    width: 0%;
+  }
+
+  /* Particle canvas overlay */
+  #particleCanvas {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    pointer-events: none;
+    border-radius: 8px;
+    z-index: 5;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Left Panel -->
+  <div id="left-panel">
+    <div class="glass-panel">
+      <div class="panel-label">Score</div>
+      <div class="stat-value" id="score-display">0</div>
+    </div>
+    <div class="glass-panel">
+      <div class="panel-label">Level</div>
+      <div class="stat-value" id="level-display">1</div>
+      <div id="level-bar-wrap">
+        <div id="level-bar-bg"><div id="level-bar-fill"></div></div>
+      </div>
+    </div>
+    <div class="glass-panel">
+      <div class="panel-label">Chains</div>
+      <div class="stat-value" id="chains-display">0</div>
+    </div>
+    <div class="glass-panel">
+      <div class="panel-label">Groups</div>
+      <div class="stat-value" id="groups-display">0</div>
+    </div>
+  </div>
+
+  <!-- Board -->
+  <div id="board-wrap">
+    <canvas id="gameCanvas"></canvas>
+    <canvas id="particleCanvas"></canvas>
+    <div id="flash-overlay"></div>
+    <div id="chain-announce"></div>
+    <div id="overlay">
+      <h1>PUYO PUYO</h1>
+      <p>Match 4 or more<br>same-color Puyos!</p>
+      <button class="btn" id="startBtn">START GAME</button>
+    </div>
+  </div>
+
+  <!-- Right Panel -->
+  <div id="right-panel">
+    <div class="glass-panel">
+      <div class="panel-label">Next</div>
+      <div id="next-canvas-wrap">
+        <canvas id="nextCanvas" width="72" height="120"></canvas>
+      </div>
+    </div>
+    <div class="glass-panel">
+      <div class="panel-label">Controls</div>
+      <ul class="controls-list">
+        <li><span>Move</span><span class="key-badge">← →</span></li>
+        <li><span>Rot CW</span><span class="key-badge">↑ / Z</span></li>
+        <li><span>Rot CCW</span><span class="key-badge">X</span></li>
+        <li><span>Soft Drop</span><span class="key-badge">↓</span></li>
+        <li><span>Hard Drop</span><span class="key-badge">Space</span></li>
+        <li><span>Pause</span><span class="key-badge">P / Esc</span></li>
+      </ul>
+    </div>
+    <div class="glass-panel">
+      <div class="panel-label">Best</div>
+      <div class="stat-value" id="best-display">0</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── Constants ───────────────────────────────────────────────────────────────
+const COLS = 6;
+const ROWS = 13;
+const CELL = 48;
+const HIDDEN_ROWS = 1; // extra rows at top for spawning
+const COLORS = ['red','green','blue','yellow'];
+const COLOR_HEX = {
+  red:    '#ff4757',
+  green:  '#2ed573',
+  blue:   '#1e90ff',
+  yellow: '#ffa502',
+  grey:   '#7f8fa6',
+  empty:  null
+};
+const EYE_OFFSET = { // [eyeX%, eyeY%] for each rotation offset
+  // used to orient eyes based on neighbor connections
+};
+
+// Chain scoring
+// score = (10 * puyoCount) * chainPower * colorBonus * groupBonus
+// chainPower: 0,8,16,32,64,96,128,160,192,224,256
+const CHAIN_POWERS = [0,8,16,32,64,96,128,160,192,224,256,288,320,352,384,416,448,480,512];
+const GROUP_BONUSES = [0,0,0,0,0,2,3,4,5,6,7,10];
+const COLOR_BONUSES = [0,3,6,12,24];
+
+// Level speeds (ms per row drop)
+const LEVEL_SPEEDS = [800,700,600,500,430,360,300,250,200,160,130,100,80,65,50];
+
+// ─── Canvas Setup ────────────────────────────────────────────────────────────
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+canvas.width  = COLS * CELL;
+canvas.height = ROWS * CELL;
+
+const particleCanvas = document.getElementById('particleCanvas');
+const pCtx = particleCanvas.getContext('2d');
+particleCanvas.width  = COLS * CELL;
+particleCanvas.height = ROWS * CELL;
+
+const nextCanvas = document.getElementById('nextCanvas');
+const nCtx = nextCanvas.getContext('2d');
+
+// ─── Game State ──────────────────────────────────────────────────────────────
+let G = {
+  board: Array.from({length: ROWS}, () => Array(COLS).fill(null)),
+  current: null,
+  next: null,
+  score: 0,
+  displayScore: 0,
+  level: 1,
+  chains: 0,
+  groups: 0,
+  dropTimer: 0,
+  dropInterval: LEVEL_SPEEDS[0],
+  state: 'title',
+  chainDepth: 0,
+  chainResolveTimer: 0,
+  particles: [],
+  prevState: null,
+  linesForLevel: 0,
+  poppingGroups: null,
+  flashTimer: 0,
+};
+
+function initState() {
+  G = {
+    board: Array.from({length: ROWS}, () => Array(COLS).fill(null)),
+    // Each cell: null or { color: string, popping: bool }
+    current: null,   // { puyos: [{r,c,color}, {r,c,color}], pivot: 0 }
+    next: null,
+    score: 0,
+    displayScore: 0,
+    level: 1,
+    chains: 0,      // total chains ever
+    groups: 0,      // total groups popped
+    dropTimer: 0,
+    dropInterval: LEVEL_SPEEDS[0],
+    state: 'playing', // playing | chain-resolving | game-over | paused
+    chainDepth: 0,
+    chainResolveTimer: 0,
+    particles: [],
+    prevState: null,  // for pause
+    linesForLevel: 0,
+    poppingGroups: null,
+    flashTimer: 0,
+  };
+  G.next = makePair();
+  spawnPiece();
+}
+
+// ─── Piece Generation ────────────────────────────────────────────────────────
+function randColor() {
+  return COLORS[Math.floor(Math.random() * COLORS.length)];
+}
+
+function makePair() {
+  return [randColor(), randColor()];
+}
+
+// Spawn at columns 2,3 (center-ish), top
+// Pair layout: pivot puyo at row 0 col 2, satellite at row -1 col 2 (above)
+// rotation 0: satellite is above pivot (north)
+// rotation 1: satellite is right of pivot (east)
+// rotation 2: satellite is below pivot (south)
+// rotation 3: satellite is left of pivot (west)
+function spawnPiece() {
+  const colors = G.next;
+  G.next = makePair();
+
+  // pivot at (1, 2), satellite at (0, 2) — north
+  const piece = {
+    pivotR: 1,
+    pivotC: 2,
+    satR: 0,
+    satC: 2,
+    pivotColor: colors[0],
+    satColor:   colors[1],
+    rot: 0,  // 0=N 1=E 2=S 3=W
+  };
+
+  if (!canPlace(piece)) {
+    G.state = 'game-over';
+    showGameOver();
+    return;
+  }
+  G.current = piece;
+  G.dropTimer = 0;
+}
+
+// Satellite offsets per rotation
+const SAT_OFFSETS = [
+  [-1, 0], // N
+  [ 0, 1], // E
+  [ 1, 0], // S
+  [ 0,-1], // W
+];
+
+function pieceFromPivot(pivotR, pivotC, rot, pivotColor, satColor) {
+  const [dr, dc] = SAT_OFFSETS[rot];
+  return {
+    pivotR, pivotC,
+    satR: pivotR + dr,
+    satC: pivotC + dc,
+    pivotColor, satColor, rot
+  };
+}
+
+function canPlace(piece) {
+  const { pivotR, pivotC, satR, satC } = piece;
+  return inBounds(pivotR, pivotC) && inBounds(satR, satC)
+    && !G.board[pivotR][pivotC] && !G.board[satR][satC];
+}
+
+function inBounds(r, c) {
+  return r >= 0 && r < ROWS && c >= 0 && c < COLS;
+}
+
+// ─── Input / Controls ────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (G.state === 'game-over' || G.state === 'title') return;
+  if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+    togglePause();
+    e.preventDefault();
+    return;
+  }
+  if (G.state !== 'playing') return;
+  if (!G.current) return;
+
+  switch (e.key) {
+    case 'ArrowLeft':  tryMove(0, -1); e.preventDefault(); break;
+    case 'ArrowRight': tryMove(0,  1); e.preventDefault(); break;
+    case 'ArrowDown':  softDrop();     e.preventDefault(); break;
+    case 'ArrowUp':
+    case 'z': case 'Z': rotateCW();   e.preventDefault(); break;
+    case 'x': case 'X': rotateCCW();  e.preventDefault(); break;
+    case ' ':           hardDrop();   e.preventDefault(); break;
+  }
+});
+
+function togglePause() {
+  if (G.state === 'title' || G.state === 'game-over') return;
+  if (G.state === 'paused') {
+    G.state = G.prevState || 'playing';
+    hidePauseOverlay();
+  } else {
+    G.prevState = G.state;
+    G.state = 'paused';
+    showPauseOverlay();
+  }
+}
+
+function tryMove(dr, dc) {
+  const p = G.current;
+  const np = { ...p, pivotR: p.pivotR+dr, pivotC: p.pivotC+dc,
+                     satR: p.satR+dr,     satC: p.satC+dc };
+  if (canPlace(np)) G.current = np;
+}
+
+function rotateCW() {
+  const p = G.current;
+  let newRot = (p.rot + 1) % 4;
+  let np = pieceFromPivot(p.pivotR, p.pivotC, newRot, p.pivotColor, p.satColor);
+  if (!canPlace(np)) {
+    // wall kick
+    np = pieceFromPivot(p.pivotR, p.pivotC+1, newRot, p.pivotColor, p.satColor);
+    if (!canPlace(np)) {
+      np = pieceFromPivot(p.pivotR, p.pivotC-1, newRot, p.pivotColor, p.satColor);
+      if (!canPlace(np)) return;
+    }
+  }
+  G.current = np;
+}
+
+function rotateCCW() {
+  const p = G.current;
+  let newRot = (p.rot + 3) % 4;
+  let np = pieceFromPivot(p.pivotR, p.pivotC, newRot, p.pivotColor, p.satColor);
+  if (!canPlace(np)) {
+    np = pieceFromPivot(p.pivotR, p.pivotC+1, newRot, p.pivotColor, p.satColor);
+    if (!canPlace(np)) {
+      np = pieceFromPivot(p.pivotR, p.pivotC-1, newRot, p.pivotColor, p.satColor);
+      if (!canPlace(np)) return;
+    }
+  }
+  G.current = np;
+}
+
+function softDrop() {
+  const p = G.current;
+  const np = { ...p, pivotR: p.pivotR+1, satR: p.satR+1 };
+  if (canPlace(np)) {
+    G.current = np;
+    G.dropTimer = 0;
+  } else {
+    lockPiece();
+  }
+}
+
+function hardDrop() {
+  while (true) {
+    const p = G.current;
+    const np = { ...p, pivotR: p.pivotR+1, satR: p.satR+1 };
+    if (canPlace(np)) {
+      G.current = np;
+    } else {
+      lockPiece();
+      break;
+    }
+  }
+}
+
+// ─── Piece Locking & Chain Resolution ────────────────────────────────────────
+function lockPiece() {
+  if (!G.current) return;
+  const { pivotR, pivotC, satR, satC, pivotColor, satColor } = G.current;
+
+  // Place both puyos
+  if (inBounds(pivotR, pivotC)) G.board[pivotR][pivotC] = { color: pivotColor };
+  if (inBounds(satR, satC))     G.board[satR][satC]     = { color: satColor };
+
+  G.current = null;
+  G.chainDepth = 0;
+  G.state = 'chain-resolving';
+  G.chainResolveTimer = 0;
+}
+
+// Apply gravity: drop all floating puyos
+function applyGravity() {
+  let moved = false;
+  // Process column by column, bottom to top
+  for (let c = 0; c < COLS; c++) {
+    for (let r = ROWS-2; r >= 0; r--) {
+      if (G.board[r][c] && !G.board[r+1][c]) {
+        // Fall down
+        let nr = r;
+        while (nr+1 < ROWS && !G.board[nr+1][c]) nr++;
+        G.board[nr][c] = G.board[r][c];
+        G.board[r][c] = null;
+        moved = true;
+      }
+    }
+  }
+  return moved;
+}
+
+// BFS flood-fill to find connected groups
+function findGroups() {
+  const visited = Array.from({length: ROWS}, () => Array(COLS).fill(false));
+  const groups = [];
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (G.board[r][c] && !visited[r][c]) {
+        const color = G.board[r][c].color;
+        const group = [];
+        const queue = [[r, c]];
+        visited[r][c] = true;
+        while (queue.length) {
+          const [cr, cc] = queue.shift();
+          group.push([cr, cc]);
+          for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+            const nr = cr+dr, nc = cc+dc;
+            if (nr>=0 && nr<ROWS && nc>=0 && nc<COLS
+                && !visited[nr][nc]
+                && G.board[nr][nc]
+                && !G.board[nr][nc].popping
+                && G.board[nr][nc].color === color) {
+              visited[nr][nc] = true;
+              queue.push([nr, nc]);
+            }
+          }
+        }
+        if (group.length >= 4) groups.push({ color, cells: group });
+      }
+    }
+  }
+  return groups;
+}
+
+function popGroups(groups) {
+  let totalPopped = 0;
+  let colorSet = new Set();
+  let groupBonusTotal = 0;
+
+  for (const grp of groups) {
+    totalPopped += grp.cells.length;
+    colorSet.add(grp.color);
+    const gb = GROUP_BONUSES[Math.min(grp.cells.length, GROUP_BONUSES.length-1)] || 0;
+    groupBonusTotal += gb;
+
+    for (const [r, c] of grp.cells) {
+      spawnPop(c, r, grp.color);
+      G.board[r][c] = null;
+    }
+    G.groups++;
+  }
+
+  // Scoring
+  const cp = CHAIN_POWERS[Math.min(G.chainDepth, CHAIN_POWERS.length-1)];
+  const cb = COLOR_BONUSES[Math.min(colorSet.size-1, COLOR_BONUSES.length-1)];
+  const mult = Math.max(1, cp + cb + groupBonusTotal);
+  const gained = 10 * totalPopped * mult;
+  G.score += gained;
+
+  G.chainDepth++;
+  G.chains++;
+  G.linesForLevel += totalPopped;
+  updateLevel();
+
+  // Announce chain
+  if (G.chainDepth > 1) {
+    announceChain(G.chainDepth);
+  }
+
+  // Flash
+  flashBoard();
+}
+
+function updateLevel() {
+  const newLevel = Math.min(Math.floor(G.linesForLevel / 20) + 1, LEVEL_SPEEDS.length);
+  if (newLevel !== G.level) {
+    G.level = newLevel;
+    G.dropInterval = LEVEL_SPEEDS[Math.min(G.level-1, LEVEL_SPEEDS.length-1)];
+  }
+}
+
+// Chain resolve step machine
+// States: chain-resolving → check gravity → pop if any → loop; else playing
+const RESOLVE_DELAY = 220; // ms between chain steps
+const FLASH_DELAY   = 380; // ms puyos blink before being removed
+
+function stepChainResolve(dt) {
+  // Flash phase: puyos are blinking, waiting to be removed
+  if (G.poppingGroups) {
+    G.flashTimer += dt;
+    if (G.flashTimer < FLASH_DELAY) return;
+    popGroups(G.poppingGroups);
+    G.poppingGroups = null;
+    G.flashTimer = 0;
+    G.chainResolveTimer = 0;
+    return;
+  }
+
+  G.chainResolveTimer += dt;
+  if (G.chainResolveTimer < RESOLVE_DELAY) return;
+  G.chainResolveTimer = 0;
+
+  applyGravity();
+
+  const groups = findGroups();
+  if (groups.length > 0) {
+    // Mark cells as popping and start flash animation
+    for (const grp of groups) {
+      for (const [r, c] of grp.cells) {
+        G.board[r][c].popping = true;
+      }
+    }
+    G.poppingGroups = groups;
+    G.flashTimer = 0;
+  } else {
+    G.state = 'playing';
+    G.chainDepth = 0;
+    spawnPiece();
+  }
+}
+
+// ─── Particles ───────────────────────────────────────────────────────────────
+function spawnPop(c, r, color) {
+  const x = c * CELL + CELL/2;
+  const y = r * CELL + CELL/2;
+  const hex = COLOR_HEX[color];
+  for (let i = 0; i < 10; i++) {
+    const angle = (Math.PI * 2 / 10) * i + Math.random() * 0.3;
+    const speed = 1.5 + Math.random() * 3;
+    G.particles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 1.0,
+      decay: 0.025 + Math.random() * 0.02,
+      size: 4 + Math.random() * 5,
+      color: hex,
+    });
+  }
+}
+
+function updateParticles(dt) {
+  const factor = dt / 16.67;
+  for (let i = G.particles.length-1; i >= 0; i--) {
+    const p = G.particles[i];
+    p.x += p.vx * factor;
+    p.y += p.vy * factor;
+    p.vy += 0.12 * factor;
+    p.life -= p.decay * factor;
+    if (p.life <= 0) G.particles.splice(i, 1);
+  }
+}
+
+function drawParticles() {
+  pCtx.clearRect(0, 0, particleCanvas.width, particleCanvas.height);
+  for (const p of G.particles) {
+    pCtx.save();
+    pCtx.globalAlpha = Math.max(0, p.life);
+    pCtx.fillStyle = p.color;
+    pCtx.shadowColor = p.color;
+    pCtx.shadowBlur = 8;
+    pCtx.beginPath();
+    pCtx.arc(p.x, p.y, p.size * p.life, 0, Math.PI*2);
+    pCtx.fill();
+    pCtx.restore();
+  }
+}
+
+// ─── Drawing ─────────────────────────────────────────────────────────────────
+function drawBoard() {
+  // Background grid
+  ctx.fillStyle = 'rgba(255,255,255,0.02)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      // Grid line
+      ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(c*CELL, r*CELL, CELL, CELL);
+
+      const cell = G.board[r][c];
+      if (cell) {
+        if (cell.popping) {
+          const blink = Math.floor(G.flashTimer / 75) % 2 === 0;
+          drawPuyo(ctx, c*CELL, r*CELL, CELL, cell.color, 0, blink ? 1.0 : 0.12);
+        } else {
+          drawPuyo(ctx, c*CELL, r*CELL, CELL, cell.color,
+            getNeighborMask(r, c, cell.color));
+        }
+      }
+    }
+  }
+
+  // Draw current falling piece
+  if (G.current && (G.state === 'playing' || G.state === 'paused')) {
+    const { pivotR, pivotC, satR, satC, pivotColor, satColor } = G.current;
+
+    // Ghost
+    drawGhost();
+
+    if (inBounds(pivotR, pivotC)) {
+      drawPuyo(ctx, pivotC*CELL, pivotR*CELL, CELL, pivotColor, 0, 0.95);
+    }
+    if (inBounds(satR, satC)) {
+      drawPuyo(ctx, satC*CELL, satR*CELL, CELL, satColor, 0, 0.95);
+    }
+    // Bridge between pair if adjacent
+    drawPairBridge(pivotR, pivotC, satR, satC, pivotColor, satColor);
+  }
+}
+
+function drawGhost() {
+  const p = G.current;
+  let gp = { ...p };
+  while (true) {
+    const np = { ...gp, pivotR: gp.pivotR+1, satR: gp.satR+1 };
+    if (canPlace(np)) gp = np;
+    else break;
+  }
+  if (gp.pivotR === p.pivotR) return; // no ghost needed
+
+  const drawGhostPuyo = (c, r, color) => {
+    if (!inBounds(r, c)) return;
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    drawPuyo(ctx, c*CELL, r*CELL, CELL, color, 0);
+    ctx.restore();
+  };
+  drawGhostPuyo(gp.pivotC, gp.pivotR, p.pivotColor);
+  drawGhostPuyo(gp.satC, gp.satR, p.satColor);
+}
+
+function getNeighborMask(r, c, color) {
+  // bitmask: N=1, E=2, S=4, W=8
+  let mask = 0;
+  const dirs = [[-1,0,1],[0,1,2],[1,0,4],[0,-1,8]];
+  for (const [dr, dc, bit] of dirs) {
+    const nr=r+dr, nc=c+dc;
+    if (nr>=0 && nr<ROWS && nc>=0 && nc<COLS
+        && G.board[nr][nc] && G.board[nr][nc].color === color) {
+      mask |= bit;
+    }
+  }
+  return mask;
+}
+
+function drawPuyo(ctx, x, y, size, color, neighborMask=0, alpha=1) {
+  const hex = COLOR_HEX[color] || '#888';
+  const r = size * 0.42;
+  const cx = x + size/2;
+  const cy = y + size/2;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Blob extensions toward neighbors
+  if (neighborMask) {
+    ctx.fillStyle = hex;
+    ctx.shadowColor = hex;
+    ctx.shadowBlur = 0;
+    for (const [bit, dx, dy] of [[1,0,-1],[2,1,0],[4,0,1],[8,-1,0]]) {
+      if (neighborMask & bit) {
+        ctx.beginPath();
+        const bx = cx + dx * size * 0.28;
+        const by = cy + dy * size * 0.28;
+        ctx.arc(bx, by, r * 0.72, 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Main circle with shadow
+  ctx.shadowColor = hex;
+  ctx.shadowBlur = 14;
+  const grad = ctx.createRadialGradient(
+    cx - r*0.3, cy - r*0.3, r*0.05,
+    cx, cy, r
+  );
+  grad.addColorStop(0, lighten(hex, 0.55));
+  grad.addColorStop(0.4, hex);
+  grad.addColorStop(1, darken(hex, 0.5));
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI*2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Specular highlight
+  const hiGrad = ctx.createRadialGradient(
+    cx - r*0.28, cy - r*0.32, 0,
+    cx - r*0.1, cy - r*0.1, r*0.65
+  );
+  hiGrad.addColorStop(0, 'rgba(255,255,255,0.75)');
+  hiGrad.addColorStop(0.4, 'rgba(255,255,255,0.18)');
+  hiGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hiGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI*2);
+  ctx.fill();
+
+  // Eyes
+  drawEyes(ctx, cx, cy, r, neighborMask);
+
+  ctx.restore();
+}
+
+function drawEyes(ctx, cx, cy, r, neighborMask) {
+  // Derive pupil look-direction from neighbor connections
+  // Pupils face toward connected friends; no neighbors → look slightly down
+  let lookDx = 0, lookDy = 0.08;
+  const nDirs = [[1, 0, -1], [2, 1, 0], [4, 0, 1], [8, -1, 0]]; // [bit, dx, dy]
+  let sumDx = 0, sumDy = 0, count = 0;
+  for (const [bit, dx, dy] of nDirs) {
+    if (neighborMask & bit) { sumDx += dx; sumDy += dy; count++; }
+  }
+  if (count > 0) {
+    const len = Math.sqrt(sumDx*sumDx + sumDy*sumDy);
+    if (len > 0) { lookDx = (sumDx/len) * 0.13; lookDy = (sumDy/len) * 0.13; }
+    else { lookDx = 0; lookDy = 0; } // surrounded on all sides → look straight
+  }
+
+  const ew = r * 0.18;
+  const ep = r * 0.09;
+  const ex = r * 0.28;
+  const ey = r * 0.12;
+
+  // Left eye white
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(cx - ex, cy - ey, ew, 0, Math.PI*2);
+  ctx.fill();
+  // Left pupil
+  ctx.fillStyle = '#1a1a2e';
+  ctx.beginPath();
+  ctx.arc(cx - ex + lookDx * r, cy - ey + lookDy * r, ep, 0, Math.PI*2);
+  ctx.fill();
+
+  // Right eye white
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(cx + ex, cy - ey, ew, 0, Math.PI*2);
+  ctx.fill();
+  // Right pupil
+  ctx.fillStyle = '#1a1a2e';
+  ctx.beginPath();
+  ctx.arc(cx + ex + lookDx * r, cy - ey + lookDy * r, ep, 0, Math.PI*2);
+  ctx.fill();
+}
+
+function drawPairBridge(pr, pc, sr, sc, pColor, sColor) {
+  // Only bridge if same color
+  if (pColor !== sColor) return;
+  if (!inBounds(pr, pc) || !inBounds(sr, sc)) return;
+
+  const x1 = pc*CELL + CELL/2;
+  const y1 = pr*CELL + CELL/2;
+  const x2 = sc*CELL + CELL/2;
+  const y2 = sr*CELL + CELL/2;
+  const hex = COLOR_HEX[pColor];
+
+  ctx.save();
+  ctx.globalAlpha = 0.7;
+  ctx.strokeStyle = hex;
+  ctx.lineWidth = CELL * 0.55;
+  ctx.lineCap = 'round';
+  ctx.shadowColor = hex;
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawNextPiece() {
+  nCtx.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
+  if (!G.next) return;
+  const [c1, c2] = G.next;
+  const cs = 36;
+  const x = nextCanvas.width/2 - cs/2;
+  drawPuyo(nCtx, x, 8,  cs, c1, 0);
+  drawPuyo(nCtx, x, 8+cs+4, cs, c2, 0);
+}
+
+// ─── Color Helpers ────────────────────────────────────────────────────────────
+function lighten(hex, amt) {
+  const c = parseHex(hex);
+  return `rgb(${Math.min(255,c[0]+Math.round(amt*255))},${Math.min(255,c[1]+Math.round(amt*255))},${Math.min(255,c[2]+Math.round(amt*255))})`;
+}
+function darken(hex, amt) {
+  const c = parseHex(hex);
+  return `rgb(${Math.max(0,c[0]-Math.round(amt*255))},${Math.max(0,c[1]-Math.round(amt*255))},${Math.max(0,c[2]-Math.round(amt*255))})`;
+}
+function parseHex(hex) {
+  const h = hex.replace('#','');
+  return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
+}
+
+// ─── UI Updates ──────────────────────────────────────────────────────────────
+let bestScore = parseInt(localStorage.getItem('ppBest') || '0');
+document.getElementById('best-display').textContent = bestScore;
+
+function updateHUD() {
+  if (G.state === 'title') return;
+  // Animate score
+  if (G.displayScore < G.score) {
+    G.displayScore = Math.min(G.score, G.displayScore + Math.ceil((G.score - G.displayScore) / 5) + 1);
+    const el = document.getElementById('score-display');
+    el.textContent = G.displayScore;
+    el.classList.add('tick');
+    setTimeout(() => el.classList.remove('tick'), 80);
+  }
+  document.getElementById('level-display').textContent = G.level;
+  document.getElementById('chains-display').textContent = G.chains;
+  document.getElementById('groups-display').textContent = G.groups;
+
+  // Level bar
+  const levelPops = G.linesForLevel % 20;
+  document.getElementById('level-bar-fill').style.width = (levelPops/20*100) + '%';
+}
+
+let chainAnnounceTimeout = null;
+function announceChain(depth) {
+  const el = document.getElementById('chain-announce');
+  el.textContent = `Chain ×${depth}!`;
+  el.classList.remove('show');
+  void el.offsetWidth; // reflow
+  el.classList.add('show');
+  if (chainAnnounceTimeout) clearTimeout(chainAnnounceTimeout);
+  chainAnnounceTimeout = setTimeout(() => el.classList.remove('show'), 950);
+}
+
+function flashBoard() {
+  const overlay = document.getElementById('flash-overlay');
+  const wrap = document.getElementById('board-wrap');
+  overlay.style.opacity = '1';
+  wrap.classList.remove('chain-pulse');
+  void wrap.offsetWidth;
+  wrap.classList.add('chain-pulse');
+  setTimeout(() => { overlay.style.opacity = '0'; }, 120);
+}
+
+function showGameOver() {
+  if (G.score > bestScore) {
+    bestScore = G.score;
+    localStorage.setItem('ppBest', bestScore);
+    document.getElementById('best-display').textContent = bestScore;
+  }
+  const overlay = document.getElementById('overlay');
+  overlay.innerHTML = `
+    <h1>GAME OVER</h1>
+    <p class="final-score">Score: ${G.score}</p>
+    <p>Best: ${bestScore}</p>
+    <p>Chains: ${G.chains} &nbsp;|&nbsp; Level: ${G.level}</p>
+    <button class="btn" id="startBtn">PLAY AGAIN</button>
+  `;
+  overlay.style.display = 'flex';
+  document.getElementById('startBtn').addEventListener('click', startGame);
+}
+
+function showPauseOverlay() {
+  const overlay = document.getElementById('overlay');
+  overlay.innerHTML = `
+    <h1>PAUSED</h1>
+    <p>Press P or Esc to resume</p>
+    <button class="btn" id="resumeBtn">RESUME</button>
+  `;
+  overlay.style.display = 'flex';
+  document.getElementById('resumeBtn').addEventListener('click', togglePause);
+}
+
+function hidePauseOverlay() {
+  document.getElementById('overlay').style.display = 'none';
+}
+
+function startGame() {
+  document.getElementById('overlay').style.display = 'none';
+  initState();
+  G.state = 'playing';
+}
+
+document.getElementById('startBtn').addEventListener('click', startGame);
+
+// ─── Game Loop ────────────────────────────────────────────────────────────────
+let lastTime = 0;
+
+function gameLoop(ts) {
+  const dt = Math.min(ts - lastTime, 50); // cap at 50ms
+  lastTime = ts;
+
+  if (G.state === 'playing') {
+    // Auto-drop
+    G.dropTimer += dt;
+    if (G.dropTimer >= G.dropInterval) {
+      G.dropTimer = 0;
+      if (G.current) {
+        const p = G.current;
+        const np = { ...p, pivotR: p.pivotR+1, satR: p.satR+1 };
+        if (canPlace(np)) {
+          G.current = np;
+        } else {
+          lockPiece();
+        }
+      }
+    }
+  } else if (G.state === 'chain-resolving') {
+    stepChainResolve(dt);
+  }
+
+  updateParticles(dt);
+  updateHUD();
+
+  // Render
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawBoard();
+  drawParticles();
+  drawNextPiece();
+
+  requestAnimationFrame(gameLoop);
+}
+
+requestAnimationFrame(ts => {
+  lastTime = ts;
+  requestAnimationFrame(gameLoop);
+});
+</script>
+</body>
+</html>
